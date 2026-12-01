@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Visor Satelital</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="map" aria-label="Mapa satelital"></div>
+
+  <!-- Barra flotante superior centrada estilo Softdental -->
+  <header class="date-nav-wrap">
+    <nav class="date-nav" id="date-nav" aria-label="Navegación de fechas">
+      <button
+        type="button"
+        id="btn-prev"
+        class="nav-arrow"
+        title="Imagen anterior (←)"
+        aria-label="Imagen anterior"
+        disabled
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        id="btn-date"
+        class="nav-date-btn"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        aria-controls="calendar-popover"
+        title="Elegir fecha"
+      >
+        <span class="nav-spinner" id="nav-spinner" aria-hidden="true"></span>
+        <span class="nav-date-label" id="nav-date-label">Buscando...</span>
+        <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        id="btn-next"
+        class="nav-arrow"
+        title="Imagen siguiente (→)"
+        aria-label="Imagen siguiente"
+        disabled
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+
+      <span class="nav-divider" id="nav-today-divider" hidden></span>
+      <button
+        type="button"
+        id="btn-today"
+        class="nav-today-btn"
+        title="Ir a la última imagen (H)"
+        hidden
+      >
+        Hoy
+      </button>
+    </nav>
+
+    <!-- Aviso sutil cuando el zoom es muy amplio para una sola pasada -->
+    <div id="zoom-hint" class="zoom-hint" role="status" hidden>
+      Acercá el mapa para ver imágenes completas sin cortes
+    </div>
+
+    <!-- Popover de calendario estilo Softdental -->
+    <div
+      id="calendar-popover"
+      class="calendar-popover"
+      role="dialog"
+      aria-label="Calendario de imágenes disponibles"
+      hidden
+    >
+      <div class="cal-header">
+        <button type="button" id="cal-prev-month" class="cal-month-btn" title="Mes anterior" aria-label="Mes anterior">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <span id="cal-month-title" class="cal-month-title" aria-live="polite"></span>
+        <button type="button" id="cal-next-month" class="cal-month-btn" title="Mes siguiente" aria-label="Mes siguiente">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="cal-weekdays" aria-hidden="true">
+        <span>L</span>
+        <span>M</span>
+        <span>X</span>
+        <span>J</span>
+        <span>V</span>
+        <span>S</span>
+        <span>D</span>
+      </div>
+
+      <div id="cal-grid" class="cal-grid" role="grid"></div>
+
+      <div class="cal-footer" id="cal-footer">
+        <span class="cal-capture-info" id="cal-capture-info"></span>
+        <button type="button" id="cal-latest-btn" class="cal-latest-btn" hidden>
+          Última foto
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

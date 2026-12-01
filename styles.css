@@ -1,0 +1,436 @@
+:root {
+  --surface: rgba(255, 255, 255, 0.90);
+  --surface-solid: rgba(255, 255, 255, 0.97);
+  --surface-hover: rgba(15, 23, 42, 0.06);
+  --border: rgba(255, 255, 255, 0.85);
+  --ring: rgba(15, 23, 42, 0.10);
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.20), 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 18px 46px rgba(15, 23, 42, 0.24), 0 2px 8px rgba(15, 23, 42, 0.08);
+  --text: #0f172a;
+  --text-secondary: #64748b;
+  --text-disabled: #cbd5e1;
+  --accent: #0f766e;
+  --accent-strong: #0d9488;
+  --accent-soft: rgba(15, 118, 110, 0.12);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Inter, Arial, sans-serif;
+  background: #0b1220;
+  color: var(--text);
+}
+
+#map {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+/* ============================================================================
+ * BARRA FLOTANTE DE FECHA (SOFTDENTAL BAR-DATE-NAV)
+ * ========================================================================== */
+.date-nav-wrap {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.date-nav-wrap > * {
+  pointer-events: auto;
+}
+
+.date-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--ring);
+  max-width: 100%;
+}
+
+.nav-arrow,
+.nav-date-btn,
+.nav-today-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.12s ease;
+}
+
+.nav-arrow {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+.nav-arrow:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.nav-arrow:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.nav-arrow:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.nav-date-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.nav-date-btn:hover {
+  background: var(--surface-hover);
+}
+
+.nav-date-btn[aria-expanded="true"] {
+  background: var(--surface-hover);
+}
+
+.nav-date-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-chevron {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+.nav-date-btn[aria-expanded="true"] .nav-chevron {
+  transform: rotate(180deg);
+}
+
+.nav-spinner {
+  display: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 118, 110, 0.22);
+  border-top-color: var(--accent);
+  animation: spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.date-nav.is-loading .nav-spinner {
+  display: inline-block;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.nav-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(15, 23, 42, 0.12);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.nav-today-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.nav-today-btn:hover {
+  background: var(--accent-soft);
+}
+
+/* ============================================================================
+ * AVISO DE ZOOM
+ * ========================================================================== */
+.zoom-hint {
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+ * POPOVER DE CALENDARIO
+ * ========================================================================== */
+.calendar-popover {
+  width: min(312px, calc(100vw - 24px));
+  padding: 12px;
+  border-radius: 20px;
+  background: var(--surface-solid);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--ring);
+  animation: popIn 0.14s ease-out;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cal-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.cal-month-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cal-month-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.cal-month-btn:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.cal-month-title {
+  flex: 1;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-transform: capitalize;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.cal-weekdays span {
+  padding: 4px 0;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.cal-day {
+  margin: 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cal-day.is-outside {
+  opacity: 0.45;
+}
+
+.cal-day.is-available:hover:not(.is-selected) {
+  background: var(--surface-hover);
+}
+
+.cal-day.is-today:not(.is-selected) {
+  box-shadow: inset 0 0 0 1.5px rgba(15, 118, 110, 0.55);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.cal-day.is-selected {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* Fechas sin imagen: tachadas y deshabilitadas */
+.cal-day.is-unavailable {
+  color: #94a3b8;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: rgba(100, 116, 139, 0.72);
+  cursor: not-allowed;
+}
+
+.cal-day.is-future {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.cal-footer {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.cal-capture-info {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.cal-latest-btn {
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  background: rgba(15, 118, 110, 0.08);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-latest-btn:hover {
+  background: rgba(15, 118, 110, 0.15);
+}
+
+/* ============================================================================
+ * CONTROLES LEAFLET
+ * ========================================================================== */
+.leaflet-bottom.leaflet-right {
+  bottom: calc(14px + env(safe-area-inset-bottom)) !important;
+  right: 12px !important;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid var(--border) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: var(--shadow) !important;
+}
+
+.leaflet-control-zoom a {
+  background: var(--surface) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+  width: 34px !important;
+  height: 34px !important;
+  line-height: 34px !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.65) !important;
+  backdrop-filter: blur(8px);
+  font-size: 10px !important;
+  border-radius: 8px 0 0 0;
+}
+
+@media (max-width: 480px) {
+  .nav-date-btn {
+    padding: 0 9px;
+    font-size: 13.5px;
+  }
+
+  .nav-arrow {
+    width: 32px;
+    height: 32px;
+  }
+
+  .nav-today-btn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .zoom-hint {
+    white-space: normal;
+    font-size: 12px;
+  }
+}
