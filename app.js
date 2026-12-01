@@ -1,7 +1,7 @@
 const PC_STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
 const PC_TILE_BASE = "https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/{z}/{x}/{y}@1x";
-const VIEW_STORAGE_KEY = "sat_viewer_view_v1";
-const DEFAULT_VIEW = { lat: -33.4, lng: -60.4, zoom: 12 };
+const VIEW_STORAGE_KEY = "sat_viewer_view_v2";
+const DEFAULT_VIEW = { lat: -22.5255537, lng: -61.9839456, zoom: 12 };
 
 const COLLECTIONS = [
   { id: "sentinel-2-l2a", label: "Sentinel-2", priority: 1, maxNativeZoom: 15 },
