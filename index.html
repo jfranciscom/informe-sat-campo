@@ -115,6 +115,28 @@
     </div>
   </header>
 
+  <!-- Pin tenue tipo iOS 26 en el borde hacia la ubicación por defecto -->
+  <button
+    type="button"
+    id="default-pin"
+    class="default-pin"
+    title="Volver a la ubicación principal"
+    aria-label="Volver a la ubicación principal"
+    hidden
+  >
+    <span class="default-pin-arrow" id="default-pin-arrow" aria-hidden="true">
+      <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor">
+        <path d="M2.5 1.5L10.5 6L2.5 10.5L4.5 6Z"></path>
+      </svg>
+    </span>
+    <span class="default-pin-core" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 21s-6.5-5.2-6.5-11a6.5 6.5 0 1 1 13 0c0 5.8-6.5 11-6.5 11z"></path>
+        <circle cx="12" cy="10" r="2.3"></circle>
+      </svg>
+    </span>
+  </button>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module" src="app.js"></script>
 </body>

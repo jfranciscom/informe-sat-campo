@@ -386,6 +386,78 @@ body {
 }
 
 /* ============================================================================
+ * PIN TENUE TIPO iOS 26 EN EL BORDE HACIA LA UBICACIÓN POR DEFECTO
+ * ========================================================================== */
+.default-pin {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 950;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.46);
+  border-radius: 999px;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.34),
+    rgba(255, 255, 255, 0.16)
+  );
+  backdrop-filter: blur(20px) saturate(190%);
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  box-shadow:
+    0 8px 24px rgba(15, 23, 42, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.72;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+  will-change: left, top;
+}
+
+.default-pin[hidden] {
+  display: none;
+}
+
+.default-pin:hover {
+  opacity: 0.98;
+  box-shadow:
+    0 10px 28px rgba(15, 23, 42, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.default-pin:active {
+  opacity: 1;
+}
+
+.default-pin-core {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.45));
+}
+
+.default-pin-arrow {
+  position: absolute;
+  inset: -11px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+  color: rgba(255, 255, 255, 0.85);
+  filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.55));
+}
+
+.default-pin.is-centered-pin .default-pin-arrow {
+  display: none;
+}
+
+/* ============================================================================
  * CONTROLES LEAFLET
  * ========================================================================== */
 .leaflet-bottom.leaflet-right {

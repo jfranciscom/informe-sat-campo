@@ -44,6 +44,8 @@ const elBtnNext = document.getElementById("btn-next");
 const elTodayDivider = document.getElementById("nav-today-divider");
 const elBtnToday = document.getElementById("btn-today");
 const elZoomHint = document.getElementById("zoom-hint");
+const elDefaultPin = document.getElementById("default-pin");
+const elDefaultPinArrow = document.getElementById("default-pin-arrow");
 
 const elPopover = document.getElementById("calendar-popover");
 const elCalPrev = document.getElementById("cal-prev-month");
@@ -135,16 +137,21 @@ function formatTimeHM(iso) {
 }
 
 function formatDateButtonLabel(pass) {
-  if (!pass) {
-    return state.loadingCount > 0 ? "Buscando..." : "Sin imagen completa";
-  }
   const todayStr = toLocalDateStr(new Date());
-  const hhmm = formatTimeHM(pass.datetime);
-  if (pass.dateStr === todayStr) {
-    return `Hoy · ${hhmm}`;
+  if (pass) {
+    const hhmm = formatTimeHM(pass.datetime);
+    if (pass.dateStr === todayStr) {
+      return `Hoy · ${hhmm}`;
+    }
+    const d = parseDateStr(pass.dateStr);
+    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} · ${hhmm}`;
   }
-  const d = parseDateStr(pass.dateStr);
-  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} · ${hhmm}`;
+  if (state.selectedDate) {
+    if (state.selectedDate === todayStr) return "Hoy";
+    const d = parseDateStr(state.selectedDate);
+    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  }
+  return state.loadingCount > 0 ? "Buscando..." : "Sin imagen";
 }
 
 // ============================================================================
@@ -390,9 +397,7 @@ function recomputePassesForCurrentViewport() {
 
   state.passesByDate = bestByDate;
   state.sortedDates = Array.from(bestByDate.keys()).sort();
-
-  const zoomTooWide = state.sortedDates.length === 0 && map.getZoom() < 10;
-  elZoomHint.hidden = !zoomTooWide;
+  updateStatusHint();
 }
 
 // ============================================================================
@@ -494,41 +499,58 @@ function selectDate(dateStr, syncMonth = true) {
   updateUI();
 }
 
-function pickNearestDate(targetDateStr) {
-  if (!state.sortedDates.length) {
-    state.selectedDate = null;
+function applySelectionForCurrentViewport() {
+  if (!state.selectedDate) {
+    if (state.sortedDates.length) {
+      selectDate(state.sortedDates[state.sortedDates.length - 1]);
+    } else {
+      renderPass(null);
+      updateUI();
+    }
+    return;
+  }
+
+  if (state.passesByDate.has(state.selectedDate)) {
+    selectDate(state.selectedDate, false);
+  } else {
+    // No hay cobertura completa en esta zona para la fecha elegida: no mostrar nada
     renderPass(null);
     updateUI();
-    return;
   }
-  if (targetDateStr && state.passesByDate.has(targetDateStr)) {
-    selectDate(targetDateStr, false);
-    return;
-  }
-  if (!targetDateStr) {
-    selectDate(state.sortedDates[state.sortedDates.length - 1]);
-    return;
-  }
-  const targetMs = parseDateStr(targetDateStr).getTime();
-  let best = state.sortedDates[state.sortedDates.length - 1];
-  let bestDiff = Infinity;
-  for (const d of state.sortedDates) {
-    const diff = Math.abs(parseDateStr(d).getTime() - targetMs);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      best = d;
-    }
-  }
-  selectDate(best);
 }
 
 async function stepDate(direction) {
   if (!state.sortedDates.length) return;
-  const idx = state.sortedDates.indexOf(state.selectedDate);
-  const nextIdx = idx === -1 ? state.sortedDates.length - 1 : idx + direction;
+  let targetDate = null;
 
-  if (nextIdx >= 0 && nextIdx < state.sortedDates.length) {
-    selectDate(state.sortedDates[nextIdx]);
+  if (!state.selectedDate) {
+    targetDate = state.sortedDates[state.sortedDates.length - 1];
+  } else {
+    const idx = state.sortedDates.indexOf(state.selectedDate);
+    if (idx !== -1) {
+      const nextIdx = idx + direction;
+      if (nextIdx >= 0 && nextIdx < state.sortedDates.length) {
+        targetDate = state.sortedDates[nextIdx];
+      }
+    } else if (direction === -1) {
+      for (let i = state.sortedDates.length - 1; i >= 0; i--) {
+        if (state.sortedDates[i] < state.selectedDate) {
+          targetDate = state.sortedDates[i];
+          break;
+        }
+      }
+    } else if (direction === 1) {
+      for (let i = 0; i < state.sortedDates.length; i++) {
+        if (state.sortedDates[i] > state.selectedDate) {
+          targetDate = state.sortedDates[i];
+          break;
+        }
+      }
+    }
+  }
+
+  if (targetDate) {
+    selectDate(targetDate);
     return;
   }
 
@@ -539,11 +561,17 @@ async function stepDate(direction) {
     setLoading(1);
     try {
       await fetchMonthFeatures(prevMonth, currentViewportBbox());
-      const previousOldest = state.sortedDates[0];
+      const refDate = state.selectedDate;
       recomputePassesForCurrentViewport();
-      const newIdx = state.sortedDates.indexOf(previousOldest);
-      if (newIdx > 0) {
-        selectDate(state.sortedDates[newIdx - 1]);
+      let prevFound = null;
+      for (let i = state.sortedDates.length - 1; i >= 0; i--) {
+        if (state.sortedDates[i] < refDate) {
+          prevFound = state.sortedDates[i];
+          break;
+        }
+      }
+      if (prevFound) {
+        selectDate(prevFound);
       } else {
         updateUI();
       }
@@ -666,21 +694,107 @@ function renderCalendar() {
   elCalLatest.hidden = !latest || state.selectedDate === latest;
 }
 
+function updateStatusHint() {
+  const hasAny = state.sortedDates.length > 0;
+  const hasSelectedPass = Boolean(state.selectedDate && state.passesByDate.has(state.selectedDate));
+
+  if (!hasAny && map.getZoom() < 10) {
+    elZoomHint.textContent = "Acercá el mapa para ver imágenes completas sin cortes";
+    elZoomHint.hidden = false;
+    return;
+  }
+
+  if (state.loadingCount > 0) {
+    elZoomHint.hidden = true;
+    return;
+  }
+
+  if (state.selectedDate && !hasSelectedPass) {
+    elZoomHint.textContent = "Sin imagen en esta zona para esta fecha";
+    elZoomHint.hidden = false;
+    return;
+  }
+
+  if (!hasAny) {
+    elZoomHint.textContent = "Sin imágenes disponibles en esta zona";
+    elZoomHint.hidden = false;
+    return;
+  }
+
+  elZoomHint.hidden = true;
+}
+
+function updateDefaultPin() {
+  const pt = map.latLngToContainerPoint([DEFAULT_VIEW.lat, DEFAULT_VIEW.lng]);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const marginX = 28;
+  const marginTop = 76;
+  const marginBottom = 28;
+
+  const isOffScreen =
+    pt.x < marginX ||
+    pt.x > w - marginX ||
+    pt.y < marginTop ||
+    pt.y > h - marginBottom;
+
+  if (!isOffScreen) {
+    if (map.getZoom() < 10) {
+      elDefaultPin.hidden = false;
+      elDefaultPin.classList.add("is-centered-pin");
+      elDefaultPin.style.left = `${pt.x}px`;
+      elDefaultPin.style.top = `${pt.y}px`;
+    } else {
+      elDefaultPin.hidden = true;
+    }
+    return;
+  }
+
+  const cx = w / 2;
+  const cy = h / 2;
+  const dx = pt.x - cx;
+  const dy = pt.y - cy;
+
+  const maxDx = Math.max(1, cx - marginX);
+  const maxDyTop = Math.max(1, cy - marginTop);
+  const maxDyBottom = Math.max(1, h - marginBottom - cy);
+
+  let scale = Infinity;
+  if (dx > 0) scale = Math.min(scale, maxDx / dx);
+  else if (dx < 0) scale = Math.min(scale, -maxDx / dx);
+
+  if (dy > 0) scale = Math.min(scale, maxDyBottom / dy);
+  else if (dy < 0) scale = Math.min(scale, -maxDyTop / dy);
+
+  const edgeX = Math.max(marginX, Math.min(w - marginX, cx + dx * scale));
+  const edgeY = Math.max(marginTop, Math.min(h - marginBottom, cy + dy * scale));
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+
+  elDefaultPin.hidden = false;
+  elDefaultPin.classList.remove("is-centered-pin");
+  elDefaultPin.style.left = `${edgeX}px`;
+  elDefaultPin.style.top = `${edgeY}px`;
+  elDefaultPinArrow.style.transform = `rotate(${angleDeg}deg)`;
+}
+
 function updateUI() {
   const pass = state.selectedDate ? state.passesByDate.get(state.selectedDate) : null;
   elDateLabel.textContent = formatDateButtonLabel(pass);
 
-  const idx = state.sortedDates.indexOf(state.selectedDate);
   const hasLatest = state.sortedDates.length > 0;
   const latest = hasLatest ? state.sortedDates[state.sortedDates.length - 1] : null;
+  const hasNext = Boolean(
+    hasLatest && state.selectedDate && state.sortedDates.some((d) => d > state.selectedDate)
+  );
 
-  elBtnPrev.disabled = !hasLatest || (idx === 0 && false);
-  if (!hasLatest) elBtnPrev.disabled = true;
-  elBtnNext.disabled = !hasLatest || idx === -1 || idx >= state.sortedDates.length - 1;
+  elBtnPrev.disabled = !hasLatest;
+  elBtnNext.disabled = !hasNext;
 
   const showTodayBtn = Boolean(latest && state.selectedDate !== latest);
   elBtnToday.hidden = !showTodayBtn;
   elTodayDivider.hidden = !showTodayBtn;
+
+  updateStatusHint();
 
   if (state.calendarOpen) {
     renderCalendar();
@@ -693,6 +807,7 @@ function setLoading(delta) {
   if (!state.selectedDate) {
     elDateLabel.textContent = formatDateButtonLabel(null);
   }
+  updateStatusHint();
 }
 
 // ============================================================================
@@ -725,7 +840,7 @@ async function refreshViewportData() {
       recomputePassesForCurrentViewport();
     }
 
-    pickNearestDate(state.selectedDate);
+    applySelectionForCurrentViewport();
   } catch (err) {
     console.error("Error consultando STAC:", err);
     updateUI();
@@ -742,6 +857,9 @@ elBtnNext.addEventListener("click", () => stepDate(1));
 elBtnToday.addEventListener("click", goToLatest);
 elCalLatest.addEventListener("click", goToLatest);
 elBtnDate.addEventListener("click", () => toggleCalendar());
+elDefaultPin.addEventListener("click", () => {
+  map.flyTo([DEFAULT_VIEW.lat, DEFAULT_VIEW.lng], DEFAULT_VIEW.zoom, { duration: 0.85 });
+});
 
 elCalPrev.addEventListener("click", () => {
   ensureMonthAndRender(shiftMonth(state.shownMonth, -1));
@@ -773,15 +891,15 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+map.on("move zoom resize", updateDefaultPin);
+window.addEventListener("resize", updateDefaultPin);
+
 map.on("moveend zoomend", () => {
   saveView();
+  updateDefaultPin();
   // Re-evaluación instantánea con los datos ya cacheados mientras se agenda la consulta si hace falta
   recomputePassesForCurrentViewport();
-  if (state.selectedDate && !state.passesByDate.has(state.selectedDate)) {
-    pickNearestDate(state.selectedDate);
-  } else {
-    updateUI();
-  }
+  applySelectionForCurrentViewport();
 
   clearTimeout(state.moveTimer);
   state.moveTimer = setTimeout(() => {
@@ -791,4 +909,5 @@ map.on("moveend zoomend", () => {
 
 // Arranque inicial
 saveView();
+updateDefaultPin();
 refreshViewportData();
