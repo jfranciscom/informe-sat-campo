@@ -99,15 +99,7 @@ const map = L.map("map", {
 });
 
 L.control.zoom({ position: "bottomright" }).addTo(map);
-
-// Capa base satelital de respaldo mientras cargan los tiles o en zoom muy lejano
-L.tileLayer(
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  {
-    maxZoom: 19,
-    attribution: "Esri, Microsoft Planetary Computer",
-  }
-).addTo(map);
+map.attributionControl.addAttribution("Microsoft Planetary Computer");
 
 // ============================================================================
 // UTILIDADES DE FECHAS

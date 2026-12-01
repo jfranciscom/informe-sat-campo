@@ -33,6 +33,11 @@ body {
   color: var(--text);
 }
 
+#map,
+.leaflet-container {
+  background: #0b1220;
+}
+
 #map {
   position: fixed;
   inset: 0;
