@@ -416,6 +416,11 @@ function buildTileUrl(collection, itemId) {
 }
 
 function clearPendingLayer() {
+  if (state.pendingCancel) {
+    const cancel = state.pendingCancel;
+    state.pendingCancel = null;
+    cancel();
+  }
   if (state.pendingLayerGroup) {
     map.removeLayer(state.pendingLayerGroup);
     state.pendingLayerGroup = null;
@@ -456,9 +461,13 @@ function renderPass(pass) {
 
   let loadedCount = 0;
   let settled = false;
+  let timerId = null;
+
   const finalizeSwap = () => {
     if (settled) return;
     settled = true;
+    clearTimeout(timerId);
+    state.pendingCancel = null;
     setLoading(-1);
     if (state.activeLayerGroup && state.activeLayerGroup !== group) {
       map.removeLayer(state.activeLayerGroup);
@@ -466,6 +475,13 @@ function renderPass(pass) {
     state.activeLayerGroup = group;
     state.pendingLayerGroup = null;
     state.currentPassKey = pass.passKey;
+  };
+
+  state.pendingCancel = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timerId);
+    setLoading(-1);
   };
 
   setLoading(1);
@@ -482,7 +498,7 @@ function renderPass(pass) {
   });
 
   group.addTo(map);
-  setTimeout(finalizeSwap, 3200);
+  timerId = setTimeout(finalizeSwap, 3200);
 }
 
 // ============================================================================
