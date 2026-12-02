@@ -9,6 +9,7 @@ const COLLECTIONS = [
   { id: "hls2-l30", label: "Landsat HLS", priority: 3, maxNativeZoom: 14 },
 ];
 
+const DAYS_LONG = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -23,6 +24,9 @@ const state = {
   shownMonth: startOfMonth(new Date()),
   calendarOpen: false,
   loadingCount: 0,
+  searchingLatest: false,
+  hintPhase: null,             // null | "latest" | "controls"
+  hintTimer: null,
   passesByDate: new Map(),     // YYYY-MM-DD -> mejor pasada completa del día
   sortedDates: [],             // YYYY-MM-DD ascendente
   loadedMonths: new Map(),     // monthKey -> { bbox, rawFeatures }
@@ -227,6 +231,16 @@ function formatTimeHM(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function formatLatestMapDate(pass) {
+  const d = new Date(pass.datetime);
+  if (Number.isNaN(d.getTime())) return "";
+  const dayName = DAYS_LONG[d.getDay()];
+  const dayNum = d.getDate();
+  const monthName = MONTHS_LONG[d.getMonth()];
+  const hhmm = formatTimeHM(pass.datetime);
+  return `${dayName} ${dayNum} de ${monthName} a las ${hhmm}`;
 }
 
 function formatDateButtonLabel(pass) {
@@ -599,6 +613,9 @@ function renderPass(pass) {
 // ============================================================================
 function selectDate(dateStr, syncMonth = true) {
   if (!dateStr || !state.passesByDate.has(dateStr)) return;
+  if (!state.searchingLatest) {
+    clearHintSequence();
+  }
   state.selectedDate = dateStr;
   if (syncMonth) {
     state.shownMonth = startOfMonth(parseDateStr(dateStr));
@@ -803,29 +820,76 @@ function renderCalendar() {
   elCalLatest.hidden = !latest || state.selectedDate === latest;
 }
 
+function clearHintSequence() {
+  if (state.hintTimer) {
+    clearTimeout(state.hintTimer);
+    state.hintTimer = null;
+  }
+  state.hintPhase = null;
+}
+
+function startLatestHintSequence() {
+  clearHintSequence();
+  state.hintPhase = "latest";
+  updateStatusHint();
+  state.hintTimer = setTimeout(() => {
+    state.hintPhase = "controls";
+    updateStatusHint();
+    state.hintTimer = setTimeout(() => {
+      state.hintTimer = null;
+      state.hintPhase = null;
+      updateStatusHint();
+    }, 7000);
+  }, 5000);
+}
+
 function updateStatusHint() {
   const hasAny = state.sortedDates.length > 0;
   const hasSelectedPass = Boolean(state.selectedDate && state.passesByDate.has(state.selectedDate));
 
   if (!hasAny && map.getZoom() < 10) {
+    clearHintSequence();
     elZoomHint.textContent = "Acercá el mapa para ver imágenes completas sin cortes";
     elZoomHint.hidden = false;
     return;
   }
 
   if (state.loadingCount > 0) {
-    elZoomHint.hidden = true;
+    if (state.searchingLatest) {
+      elZoomHint.textContent = "Buscando el mapa más reciente...";
+      elZoomHint.hidden = false;
+    } else {
+      elZoomHint.hidden = true;
+    }
     return;
   }
 
   if (state.selectedDate && !hasSelectedPass) {
+    clearHintSequence();
     elZoomHint.textContent = "Sin imagen en esta zona para esta fecha";
     elZoomHint.hidden = false;
     return;
   }
 
   if (!hasAny) {
+    clearHintSequence();
     elZoomHint.textContent = "Sin imágenes disponibles en esta zona";
+    elZoomHint.hidden = false;
+    return;
+  }
+
+  if (state.hintPhase === "latest") {
+    const latestDate = state.sortedDates[state.sortedDates.length - 1];
+    const latestPass = latestDate ? state.passesByDate.get(latestDate) : null;
+    if (latestPass) {
+      elZoomHint.textContent = `El mapa más reciente es del ${formatLatestMapDate(latestPass)}`;
+      elZoomHint.hidden = false;
+      return;
+    }
+  }
+
+  if (state.hintPhase === "controls") {
+    elZoomHint.textContent = "Tocá las flechas para avanzar o retroceder días o la fecha para abrir el calendario.";
     elZoomHint.hidden = false;
     return;
   }
@@ -916,6 +980,14 @@ function setLoading(delta) {
   if (!state.selectedDate) {
     elDateLabel.textContent = formatDateButtonLabel(null);
   }
+  if (state.loadingCount === 0 && state.searchingLatest) {
+    state.searchingLatest = false;
+    const latestDate = state.sortedDates[state.sortedDates.length - 1];
+    if (latestDate && state.passesByDate.has(latestDate)) {
+      startLatestHintSequence();
+      return;
+    }
+  }
   updateStatusHint();
 }
 
@@ -932,6 +1004,11 @@ async function refreshViewportData() {
   const monthsToFetch = [curMonth, prevMonth];
   if (state.shownMonth && monthKeyOf(state.shownMonth) !== monthKeyOf(curMonth) && monthKeyOf(state.shownMonth) !== monthKeyOf(prevMonth)) {
     monthsToFetch.push(state.shownMonth);
+  }
+
+  if (!state.selectedDate) {
+    clearHintSequence();
+    state.searchingLatest = true;
   }
 
   setLoading(1);
