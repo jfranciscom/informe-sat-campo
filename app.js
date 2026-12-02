@@ -9,6 +9,7 @@ const COLLECTIONS = [
   { id: "hls2-l30", label: "Landsat HLS", priority: 3, maxNativeZoom: 14 },
 ];
 
+const DAYS_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const DAYS_LONG = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = [
@@ -251,12 +252,12 @@ function formatDateButtonLabel(pass) {
       return `Hoy · ${hhmm}`;
     }
     const d = parseDateStr(pass.dateStr);
-    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} · ${hhmm}`;
+    return `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} · ${hhmm}`;
   }
   if (state.selectedDate) {
     if (state.selectedDate === todayStr) return "Hoy";
     const d = parseDateStr(state.selectedDate);
-    return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+    return `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
   }
   return state.loadingCount > 0 ? "Buscando..." : "Sin imagen";
 }
@@ -792,7 +793,7 @@ function renderCalendar() {
         btn.setAttribute("aria-pressed", "true");
       }
       const pass = state.passesByDate.get(cellStr);
-      btn.title = `${cellDate.getDate()} ${MONTHS_SHORT[cellDate.getMonth()]} · ${formatTimeHM(pass.datetime)} (${pass.label})`;
+      btn.title = `${DAYS_SHORT[cellDate.getDay()]} ${cellDate.getDate()} ${MONTHS_SHORT[cellDate.getMonth()]} · ${formatTimeHM(pass.datetime)} (${pass.label})`;
       btn.addEventListener("click", () => {
         selectDate(cellStr);
       });
@@ -811,7 +812,7 @@ function renderCalendar() {
   const selectedPass = state.selectedDate ? state.passesByDate.get(state.selectedDate) : null;
   if (selectedPass) {
     const d = parseDateStr(selectedPass.dateStr);
-    elCalInfo.textContent = `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()} · ${formatTimeHM(selectedPass.datetime)} hs · ${selectedPass.label}`;
+    elCalInfo.textContent = `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()} · ${formatTimeHM(selectedPass.datetime)} hs · ${selectedPass.label}`;
   } else {
     elCalInfo.textContent = "Sin imagen completa en esta zona";
   }
