@@ -300,6 +300,7 @@ body {
 }
 
 .cal-day {
+  position: relative;
   margin: 0 auto;
   width: 34px;
   height: 34px;
@@ -317,28 +318,71 @@ body {
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
+.cal-day-num {
+  position: relative;
+  z-index: 2;
+  line-height: 1;
+}
+
+.cal-day-cloud {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.cal-day-cloud path {
+  fill: rgba(15, 118, 110, var(--cloud-fill-opacity, 0.25));
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: fill 0.12s ease, stroke 0.12s ease, filter 0.12s ease;
+}
+
 .cal-day.is-outside {
   opacity: 0.45;
 }
 
-.cal-day.is-available:not(.is-selected) {
+.cal-day.is-available:not(.is-selected):not(.is-cloudy) {
   background: rgba(15, 118, 110, 0.16);
   color: var(--accent);
   font-weight: 700;
   box-shadow: inset 0 0 0 1.5px rgba(15, 118, 110, 0.45);
 }
 
-.cal-day.is-available:hover:not(.is-selected) {
+.cal-day.is-available:hover:not(.is-selected):not(.is-cloudy) {
   background: rgba(15, 118, 110, 0.26);
 }
 
-.cal-day.is-today:not(.is-selected) {
+.cal-day.is-available.is-cloudy:not(.is-selected) {
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.cal-day.is-cloudy .cal-day-num {
+  transform: translateY(1.5px);
+}
+
+.cal-day.is-available.is-cloudy:hover:not(.is-selected) .cal-day-cloud path {
+  fill: rgba(15, 118, 110, calc(var(--cloud-fill-opacity, 0.25) + 0.12));
+}
+
+.cal-day.is-today:not(.is-selected):not(.is-cloudy) {
   box-shadow: inset 0 0 0 2px var(--accent);
   font-weight: 700;
 }
 
-.cal-day.is-today:not(.is-selected):not(.is-unavailable) {
+.cal-day.is-today:not(.is-selected):not(.is-unavailable):not(.is-cloudy) {
   color: var(--accent);
+}
+
+.cal-day.is-today.is-cloudy:not(.is-selected) .cal-day-cloud path {
+  stroke: #0b5d56;
+  filter: drop-shadow(0 0 2px rgba(15, 118, 110, 0.45));
 }
 
 .cal-day.is-selected {
@@ -346,6 +390,17 @@ body {
   color: #ffffff;
   font-weight: 700;
   box-shadow: 0 2px 6px rgba(15, 118, 110, 0.35);
+}
+
+.cal-day.is-selected.is-cloudy {
+  background: transparent;
+  box-shadow: none;
+}
+
+.cal-day.is-selected.is-cloudy .cal-day-cloud path {
+  fill: var(--accent);
+  stroke: var(--accent);
+  filter: drop-shadow(0 2px 4px rgba(15, 118, 110, 0.35));
 }
 
 /* Fechas sin imagen: en rojo, tachadas y deshabilitadas */

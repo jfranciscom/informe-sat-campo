@@ -448,6 +448,20 @@ function buildPassGroupKey(feature) {
   return `${col}|${localDate}|${bucket15m}`;
 }
 
+function computePassCloudCover(items) {
+  let sum = 0;
+  let count = 0;
+  for (const item of items) {
+    const cc = item?.properties?.["eo:cloud_cover"];
+    if (typeof cc === "number" && Number.isFinite(cc)) {
+      sum += cc;
+      count++;
+    }
+  }
+  if (count === 0) return null;
+  return Math.max(0, Math.min(100, Math.round(sum / count)));
+}
+
 function recomputePassesForCurrentViewport() {
   const gridPoints = buildViewportGrid(map.getBounds());
   const groups = new Map();
@@ -498,6 +512,7 @@ function recomputePassesForCurrentViewport() {
         datetime: group.datetime,
         timestamp: group.timestamp,
         dateStr: group.dateStr,
+        cloudCover: computePassCloudCover(items),
         items,
       });
     }
@@ -777,10 +792,13 @@ function renderCalendar() {
 
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.textContent = String(cellDate.getDate());
     btn.className = "cal-day";
     if (!inMonth) btn.classList.add("is-outside");
     if (isToday) btn.classList.add("is-today");
+
+    const numSpan = document.createElement("span");
+    numSpan.className = "cal-day-num";
+    numSpan.textContent = String(cellDate.getDate());
 
     if (isFuture) {
       btn.classList.add("is-future");
@@ -793,7 +811,31 @@ function renderCalendar() {
         btn.setAttribute("aria-pressed", "true");
       }
       const pass = state.passesByDate.get(cellStr);
-      btn.title = `${DAYS_SHORT[cellDate.getDay()]} ${cellDate.getDate()} ${MONTHS_SHORT[cellDate.getMonth()]} · ${formatTimeHM(pass.datetime)} (${pass.label})`;
+      if (pass.cloudCover !== null && pass.cloudCover > 25) {
+        btn.classList.add("is-cloudy");
+        const t = Math.max(0, Math.min(1, (pass.cloudCover - 25) / 75));
+        const strokeWidth = (1.35 + t * 1.45).toFixed(2);
+        const fillOpacity = (0.14 + t * 0.4).toFixed(2);
+
+        const svgNS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(svgNS, "svg");
+        svg.setAttribute("viewBox", "0 0 36 36");
+        svg.setAttribute("aria-hidden", "true");
+        svg.classList.add("cal-day-cloud");
+
+        const path = document.createElementNS(svgNS, "path");
+        path.setAttribute(
+          "d",
+          "M 10 27.5 H 26.5 C 30.2 27.5 33 24.7 33 21.2 C 33 18.1 30.8 15.5 27.9 15 C 27.3 10.5 23.4 7.5 18.8 7.5 C 14.8 7.5 11.4 9.8 10.1 13.2 C 6.1 13.7 3 17 3 21 C 3 24.6 6.1 27.5 10 27.5 Z"
+        );
+        path.style.strokeWidth = strokeWidth;
+        path.style.setProperty("--cloud-fill-opacity", fillOpacity);
+        svg.appendChild(path);
+        btn.appendChild(svg);
+      }
+
+      const cloudTitle = pass.cloudCover !== null ? ` · Nubes ${pass.cloudCover}%` : "";
+      btn.title = `${DAYS_SHORT[cellDate.getDay()]} ${cellDate.getDate()} ${MONTHS_SHORT[cellDate.getMonth()]} · ${formatTimeHM(pass.datetime)} (${pass.label}${cloudTitle})`;
       btn.addEventListener("click", () => {
         selectDate(cellStr);
       });
@@ -804,6 +846,7 @@ function renderCalendar() {
       btn.title = "Sin imagen completa para esta vista";
     }
 
+    btn.appendChild(numSpan);
     frag.appendChild(btn);
   }
 
@@ -812,7 +855,8 @@ function renderCalendar() {
   const selectedPass = state.selectedDate ? state.passesByDate.get(state.selectedDate) : null;
   if (selectedPass) {
     const d = parseDateStr(selectedPass.dateStr);
-    elCalInfo.textContent = `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()} · ${formatTimeHM(selectedPass.datetime)} hs · ${selectedPass.label}`;
+    const cloudSuffix = selectedPass.cloudCover !== null ? ` · Nubes ${selectedPass.cloudCover}%` : "";
+    elCalInfo.textContent = `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()} · ${formatTimeHM(selectedPass.datetime)} hs · ${selectedPass.label}${cloudSuffix}`;
   } else {
     elCalInfo.textContent = "Sin imagen completa en esta zona";
   }
