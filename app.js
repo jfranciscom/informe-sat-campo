@@ -31,6 +31,7 @@ const state = {
   passesByDate: new Map(),     // YYYY-MM-DD -> mejor pasada completa del día
   sortedDates: [],             // YYYY-MM-DD ascendente
   loadedMonths: new Map(),     // monthKey -> { bbox, rawFeatures }
+  loadingMonths: new Map(),    // monthKey -> cantidad de consultas en curso
   currentPassKey: null,
   activeLayerGroup: null,
   pendingLayerGroup: null,
@@ -397,6 +398,23 @@ function currentViewportBbox() {
   return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
 }
 
+function addMonthLoading(key) {
+  state.loadingMonths.set(key, (state.loadingMonths.get(key) || 0) + 1);
+}
+
+function removeMonthLoading(key) {
+  const next = (state.loadingMonths.get(key) || 0) - 1;
+  if (next <= 0) {
+    state.loadingMonths.delete(key);
+  } else {
+    state.loadingMonths.set(key, next);
+  }
+}
+
+function isMonthLoading(key) {
+  return (state.loadingMonths.get(key) || 0) > 0;
+}
+
 async function fetchMonthFeatures(monthDate, viewportBbox) {
   const key = monthKeyOf(monthDate);
   const cached = state.loadedMonths.get(key);
@@ -407,22 +425,27 @@ async function fetchMonthFeatures(monthDate, viewportBbox) {
   const queryBbox = expandBbox(viewportBbox, 0.45);
   const rangeISO = getMonthRangeISO(monthDate);
 
-  const results = await Promise.allSettled(
-    COLLECTIONS.map((col) => searchStacCollection(col.id, queryBbox, rangeISO))
-  );
+  addMonthLoading(key);
+  try {
+    const results = await Promise.allSettled(
+      COLLECTIONS.map((col) => searchStacCollection(col.id, queryBbox, rangeISO))
+    );
 
-  const rawFeatures = [];
-  results.forEach((res, idx) => {
-    if (res.status === "fulfilled") {
-      for (const f of res.value) {
-        f._colMeta = COLLECTIONS[idx];
-        rawFeatures.push(f);
+    const rawFeatures = [];
+    results.forEach((res, idx) => {
+      if (res.status === "fulfilled") {
+        for (const f of res.value) {
+          f._colMeta = COLLECTIONS[idx];
+          rawFeatures.push(f);
+        }
       }
-    }
-  });
+    });
 
-  state.loadedMonths.set(key, { bbox: queryBbox, rawFeatures });
-  return rawFeatures;
+    state.loadedMonths.set(key, { bbox: queryBbox, rawFeatures });
+    return rawFeatures;
+  } finally {
+    removeMonthLoading(key);
+  }
 }
 
 // ============================================================================
@@ -731,24 +754,32 @@ function goToLatest() {
 
 async function ensureMonthAndRender(monthDate) {
   state.shownMonth = startOfMonth(monthDate);
-  renderCalendar();
 
   const key = monthKeyOf(state.shownMonth);
   const bbox = currentViewportBbox();
   const cached = state.loadedMonths.get(key);
   if (!cached || !bboxContains(cached.bbox, bbox)) {
     setLoading(1);
+    const fetchPromise = fetchMonthFeatures(state.shownMonth, bbox);
+    renderCalendar();
     try {
-      await fetchMonthFeatures(state.shownMonth, bbox);
+      await fetchPromise;
       recomputePassesForCurrentViewport();
       if (!state.selectedDate && state.sortedDates.length) {
         selectDate(state.sortedDates[state.sortedDates.length - 1], false);
         return;
       }
       updateUI();
+    } catch (err) {
+      console.error("Error consultando mes en STAC:", err);
     } finally {
       setLoading(-1);
+      if (state.calendarOpen) {
+        renderCalendar();
+      }
     }
+  } else {
+    renderCalendar();
   }
 }
 
@@ -770,7 +801,11 @@ function renderCalendar() {
   const todayStr = toLocalDateStr(now);
   const year = state.shownMonth.getFullYear();
   const month = state.shownMonth.getMonth();
+  const shownMonthKey = monthKeyOf(state.shownMonth);
+  const isShownMonthLoading = isMonthLoading(shownMonthKey);
 
+  elPopover.classList.toggle("is-loading", isShownMonthLoading);
+  elCalGrid.setAttribute("aria-busy", String(isShownMonthLoading));
   elCalTitle.textContent = `${MONTHS_LONG[month]} ${year}`;
   const currentMonthStart = startOfMonth(now);
   elCalNext.disabled = state.shownMonth.getTime() >= currentMonthStart.getTime();
@@ -839,6 +874,11 @@ function renderCalendar() {
       btn.addEventListener("click", () => {
         selectDate(cellStr);
       });
+    } else if (isShownMonthLoading || isMonthLoading(monthKeyOf(cellDate))) {
+      btn.classList.add("is-loading");
+      btn.disabled = true;
+      btn.setAttribute("aria-disabled", "true");
+      btn.title = "Buscando imágenes disponibles...";
     } else {
       btn.classList.add("is-unavailable");
       btn.disabled = true;
@@ -853,7 +893,9 @@ function renderCalendar() {
   elCalGrid.replaceChildren(frag);
 
   const selectedPass = state.selectedDate ? state.passesByDate.get(state.selectedDate) : null;
-  if (selectedPass) {
+  if (isShownMonthLoading) {
+    elCalInfo.textContent = "Buscando imágenes del mes...";
+  } else if (selectedPass) {
     const d = parseDateStr(selectedPass.dateStr);
     const cloudSuffix = selectedPass.cloudCover !== null ? ` · Nubes ${selectedPass.cloudCover}%` : "";
     elCalInfo.textContent = `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()} · ${formatTimeHM(selectedPass.datetime)} hs · ${selectedPass.label}${cloudSuffix}`;

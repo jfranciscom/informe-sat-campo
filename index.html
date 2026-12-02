@@ -86,7 +86,10 @@
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <span id="cal-month-title" class="cal-month-title" aria-live="polite"></span>
+        <div class="cal-month-title-wrap">
+          <span id="cal-month-title" class="cal-month-title" aria-live="polite"></span>
+          <span class="cal-spinner" aria-hidden="true"></span>
+        </div>
         <button type="button" id="cal-next-month" class="cal-month-btn" title="Mes siguiente" aria-label="Mes siguiente">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="9 18 15 12 9 6"></polyline>
