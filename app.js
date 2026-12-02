@@ -46,6 +46,7 @@ const elNav = document.getElementById("date-nav");
 const elBtnPrev = document.getElementById("btn-prev");
 const elBtnDate = document.getElementById("btn-date");
 const elDateLabel = document.getElementById("nav-date-label");
+const elDateRelative = document.getElementById("nav-date-relative");
 const elBtnNext = document.getElementById("btn-next");
 const elTodayDivider = document.getElementById("nav-today-divider");
 const elBtnToday = document.getElementById("btn-today");
@@ -261,6 +262,46 @@ function formatDateButtonLabel(pass) {
     return `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
   }
   return state.loadingCount > 0 ? "Buscando..." : "Sin imagen";
+}
+
+function formatRelativeDateLabel(pass, dateStr) {
+  const targetStr = pass?.dateStr || dateStr;
+  if (!targetStr) return "";
+
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetDate = parseDateStr(targetStr);
+  const diffDays = Math.round((todayMidnight.getTime() - targetDate.getTime()) / 86400000);
+
+  if (diffDays < 0) return "";
+  if (diffDays === 0) {
+    if (!pass?.datetime) return "hoy";
+    const d = new Date(pass.datetime);
+    if (Number.isNaN(d.getTime())) return "hoy";
+    const diffMs = Math.max(0, now.getTime() - d.getTime());
+    const diffHours = Math.floor(diffMs / 3600000);
+    if (diffHours >= 1) {
+      return `hace ${diffHours} ${diffHours === 1 ? "hora" : "horas"}`;
+    }
+    const diffMins = Math.max(1, Math.floor(diffMs / 60000));
+    return `hace ${diffMins} min`;
+  }
+  if (diffDays < 30) {
+    return `hace ${diffDays} ${diffDays === 1 ? "día" : "días"}`;
+  }
+  if (diffDays < 365) {
+    const months = Math.floor(diffDays / 30);
+    return `hace ${months} ${months === 1 ? "mes" : "meses"}`;
+  }
+  const years = Math.floor(diffDays / 365);
+  return `hace ${years} ${years === 1 ? "año" : "años"}`;
+}
+
+function updateDateButtonDisplay(pass) {
+  elDateLabel.textContent = formatDateButtonLabel(pass);
+  const rel = formatRelativeDateLabel(pass, state.selectedDate);
+  elDateRelative.textContent = rel;
+  elDateRelative.hidden = !rel;
 }
 
 // ============================================================================
@@ -1039,7 +1080,7 @@ function updateDefaultPin() {
 
 function updateUI() {
   const pass = state.selectedDate ? state.passesByDate.get(state.selectedDate) : null;
-  elDateLabel.textContent = formatDateButtonLabel(pass);
+  updateDateButtonDisplay(pass);
 
   const hasLatest = state.sortedDates.length > 0;
   const latest = hasLatest ? state.sortedDates[state.sortedDates.length - 1] : null;
@@ -1065,7 +1106,7 @@ function setLoading(delta) {
   state.loadingCount = Math.max(0, state.loadingCount + delta);
   elNav.classList.toggle("is-loading", state.loadingCount > 0);
   if (!state.selectedDate) {
-    elDateLabel.textContent = formatDateButtonLabel(null);
+    updateDateButtonDisplay(null);
   }
   if (state.loadingCount === 0 && state.searchingLatest) {
     state.searchingLatest = false;

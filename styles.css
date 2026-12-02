@@ -117,8 +117,8 @@ body {
 }
 
 .nav-date-btn {
-  height: 36px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 4px 12px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -138,9 +138,32 @@ body {
   background: var(--surface-hover);
 }
 
+.nav-date-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  line-height: 1.15;
+}
+
 .nav-date-label {
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.nav-date-relative {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--text-secondary);
+  letter-spacing: 0;
+  margin-top: 1px;
+}
+
+.nav-date-relative[hidden] {
+  display: none;
 }
 
 .nav-chevron {
@@ -638,8 +661,12 @@ body {
 
 @media (max-width: 480px) {
   .nav-date-btn {
-    padding: 0 9px;
+    padding: 3px 9px;
     font-size: 13.5px;
+  }
+
+  .nav-date-relative {
+    font-size: 10px;
   }
 
   .nav-arrow {
