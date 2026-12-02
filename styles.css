@@ -29,13 +29,19 @@ body {
   height: 100dvh;
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Inter, Arial, sans-serif;
-  background: #0b1220;
+  background: #22262d;
   color: var(--text);
 }
 
 #map,
 .leaflet-container {
-  background: #0b1220;
+  background-color: #22262d;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cg transform='rotate(-32 110 110)'%3E%3Cline x1='-60' y1='40' x2='280' y2='40' stroke='rgba(255,255,255,0.05)' stroke-width='1'/%3E%3Cline x1='-60' y1='150' x2='280' y2='150' stroke='rgba(255,255,255,0.05)' stroke-width='1'/%3E%3Ctext x='110' y='96' text-anchor='middle' fill='rgba(255,255,255,0.18)' font-family='sans-serif' font-size='13' font-weight='600' letter-spacing='2.2'%3EL%C3%8DMITE DE IMAGEN%3C/text%3E%3Ctext x='110' y='206' text-anchor='middle' fill='rgba(255,255,255,0.18)' font-family='sans-serif' font-size='13' font-weight='600' letter-spacing='2.2'%3EL%C3%8DMITE DE IMAGEN%3C/text%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+.limit-mask-polygon {
+  fill: url(#limit-diagonal-pattern);
 }
 
 #map {

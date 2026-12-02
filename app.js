@@ -2,6 +2,22 @@ const PC_STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 const PC_TILE_BASE = "https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/{z}/{x}/{y}@1x";
 const VIEW_STORAGE_KEY = "sat_viewer_view_v2";
 const DEFAULT_VIEW = { lat: -22.5255537, lng: -61.9839456, zoom: 12 };
+const TRANSPARENT_TILE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+const ZONE = {
+  north: -22.352493322258216,
+  west: -62.06183314896727,
+  south: -22.606293001606247,
+  east: -61.692228462444845,
+};
+const ZONE_BBOX = [ZONE.west, ZONE.south, ZONE.east, ZONE.north];
+const ZONE_BOUNDS = L.latLngBounds([ZONE.south, ZONE.west], [ZONE.north, ZONE.east]);
+const PAN_PAD_LAT = (ZONE.north - ZONE.south) * 0.25;
+const PAN_PAD_LNG = (ZONE.east - ZONE.west) * 0.25;
+const PAN_BOUNDS = L.latLngBounds(
+  [ZONE.south - PAN_PAD_LAT, ZONE.west - PAN_PAD_LNG],
+  [ZONE.north + PAN_PAD_LAT, ZONE.east + PAN_PAD_LNG]
+);
 
 const COLLECTIONS = [
   { id: "sentinel-2-l2a", label: "Sentinel-2", priority: 1, maxNativeZoom: 15 },
@@ -30,12 +46,12 @@ const state = {
   hintTimer: null,
   passesByDate: new Map(),     // YYYY-MM-DD -> mejor pasada completa del día
   sortedDates: [],             // YYYY-MM-DD ascendente
-  loadedMonths: new Map(),     // monthKey -> { bbox, rawFeatures }
+  loadedMonths: new Map(),     // monthKey -> { rawFeatures }
   loadingMonths: new Map(),    // monthKey -> cantidad de consultas en curso
   currentPassKey: null,
   activeLayerGroup: null,
   pendingLayerGroup: null,
-  moveTimer: null,
+  pendingCancel: null,
   refreshSeq: 0,
 };
 
@@ -76,9 +92,9 @@ function loadSavedView() {
       typeof parsed?.zoom === "number" && Number.isFinite(parsed.zoom)
     ) {
       return {
-        lat: Math.max(-85, Math.min(85, parsed.lat)),
-        lng: Math.max(-180, Math.min(180, parsed.lng)),
-        zoom: Math.max(2, Math.min(19, parsed.zoom)),
+        lat: Math.max(PAN_BOUNDS.getSouth(), Math.min(PAN_BOUNDS.getNorth(), parsed.lat)),
+        lng: Math.max(PAN_BOUNDS.getWest(), Math.min(PAN_BOUNDS.getEast(), parsed.lng)),
+        zoom: Math.max(10, Math.min(19, parsed.zoom)),
       };
     }
   } catch (_) {}
@@ -103,12 +119,96 @@ const initialView = loadSavedView();
 const map = L.map("map", {
   center: [initialView.lat, initialView.lng],
   zoom: initialView.zoom,
+  minZoom: 10,
+  maxZoom: 19,
+  maxBounds: PAN_BOUNDS,
+  maxBoundsViscosity: 0.9,
   zoomControl: false,
   attributionControl: true,
 });
 
 L.control.zoom({ position: "bottomright" }).addTo(map);
 map.attributionControl.addAttribution("Microsoft Planetary Computer");
+
+function initZoneLimitMask() {
+  const pane = map.createPane("limitMaskPane");
+  pane.style.zIndex = "350";
+  pane.style.pointerEvents = "none";
+
+  const renderer = L.svg({ pane: "limitMaskPane", padding: 1 });
+  const worldRing = [
+    [-85, -180],
+    [-85, 180],
+    [85, 180],
+    [85, -180],
+  ];
+  const zoneHole = [
+    [ZONE.north, ZONE.west],
+    [ZONE.north, ZONE.east],
+    [ZONE.south, ZONE.east],
+    [ZONE.south, ZONE.west],
+  ];
+
+  L.polygon([worldRing, zoneHole], {
+    renderer,
+    pane: "limitMaskPane",
+    interactive: false,
+    className: "limit-mask-polygon",
+    stroke: true,
+    color: "rgba(255, 255, 255, 0.24)",
+    weight: 1.5,
+    dashArray: "6 6",
+    fillOpacity: 1,
+  }).addTo(map);
+
+  const svg = renderer._container;
+  if (svg) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const defs = document.createElementNS(svgNS, "defs");
+    const pattern = document.createElementNS(svgNS, "pattern");
+    pattern.setAttribute("id", "limit-diagonal-pattern");
+    pattern.setAttribute("patternUnits", "userSpaceOnUse");
+    pattern.setAttribute("width", "220");
+    pattern.setAttribute("height", "220");
+    pattern.setAttribute("patternTransform", "rotate(-32)");
+
+    const bg = document.createElementNS(svgNS, "rect");
+    bg.setAttribute("width", "220");
+    bg.setAttribute("height", "220");
+    bg.setAttribute("fill", "#22262d");
+    pattern.appendChild(bg);
+
+    for (const yLine of [40, 150]) {
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("x1", "-40");
+      line.setAttribute("y1", String(yLine));
+      line.setAttribute("x2", "260");
+      line.setAttribute("y2", String(yLine));
+      line.setAttribute("stroke", "rgba(255, 255, 255, 0.05)");
+      line.setAttribute("stroke-width", "1");
+      pattern.appendChild(line);
+    }
+
+    for (const yText of [96, 206]) {
+      const text = document.createElementNS(svgNS, "text");
+      text.setAttribute("x", "110");
+      text.setAttribute("y", String(yText));
+      text.setAttribute("text-anchor", "middle");
+      text.setAttribute("fill", "rgba(255, 255, 255, 0.18)");
+      text.setAttribute("font-family", "sans-serif");
+      text.setAttribute("font-size", "13");
+      text.setAttribute("font-weight", "600");
+      text.setAttribute("letter-spacing", "2.2");
+      text.textContent = "LÍMITE DE IMAGEN";
+      pattern.appendChild(text);
+    }
+
+    defs.appendChild(pattern);
+    svg.insertBefore(defs, svg.firstChild);
+  }
+}
+
+initZoneLimitMask();
 
 // ============================================================================
 // TRAZADO SUTIL DE ÁREAS (ESTILO APPLE MAPS iOS 26)
@@ -370,6 +470,18 @@ function passCoversFullViewport(items, gridPoints) {
   return true;
 }
 
+const ZONE_GRID_POINTS = buildViewportGrid(ZONE_BOUNDS);
+
+function intersectBounds(a, b) {
+  if (!a || !b || !a.intersects(b)) return null;
+  const south = Math.max(a.getSouth(), b.getSouth());
+  const west = Math.max(a.getWest(), b.getWest());
+  const north = Math.min(a.getNorth(), b.getNorth());
+  const east = Math.min(a.getEast(), b.getEast());
+  if (south >= north || west >= east) return null;
+  return L.latLngBounds([south, west], [north, east]);
+}
+
 // ============================================================================
 // PLANETARY COMPUTER STAC (SIN FILTRO DE NUBES, MÁXIMA FRECUENCIA)
 // ============================================================================
@@ -413,32 +525,6 @@ function getMonthRangeISO(monthDate) {
   return `${from}/${to}`;
 }
 
-function expandBbox(bbox, factor = 0.35) {
-  const [w, s, e, n] = bbox;
-  const dw = Math.max(0.05, (e - w) * factor);
-  const dh = Math.max(0.05, (n - s) * factor);
-  return [
-    Math.max(-180, w - dw),
-    Math.max(-85, s - dh),
-    Math.min(180, e + dw),
-    Math.min(85, n + dh),
-  ];
-}
-
-function bboxContains(outer, inner) {
-  return (
-    outer[0] <= inner[0] &&
-    outer[1] <= inner[1] &&
-    outer[2] >= inner[2] &&
-    outer[3] >= inner[3]
-  );
-}
-
-function currentViewportBbox() {
-  const b = map.getBounds();
-  return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-}
-
 function addMonthLoading(key) {
   state.loadingMonths.set(key, (state.loadingMonths.get(key) || 0) + 1);
 }
@@ -456,20 +542,19 @@ function isMonthLoading(key) {
   return (state.loadingMonths.get(key) || 0) > 0;
 }
 
-async function fetchMonthFeatures(monthDate, viewportBbox) {
+async function fetchMonthFeatures(monthDate) {
   const key = monthKeyOf(monthDate);
   const cached = state.loadedMonths.get(key);
-  if (cached && bboxContains(cached.bbox, viewportBbox)) {
+  if (cached) {
     return cached.rawFeatures;
   }
 
-  const queryBbox = expandBbox(viewportBbox, 0.45);
   const rangeISO = getMonthRangeISO(monthDate);
 
   addMonthLoading(key);
   try {
     const results = await Promise.allSettled(
-      COLLECTIONS.map((col) => searchStacCollection(col.id, queryBbox, rangeISO))
+      COLLECTIONS.map((col) => searchStacCollection(col.id, ZONE_BBOX, rangeISO))
     );
 
     const rawFeatures = [];
@@ -482,7 +567,7 @@ async function fetchMonthFeatures(monthDate, viewportBbox) {
       }
     });
 
-    state.loadedMonths.set(key, { bbox: queryBbox, rawFeatures });
+    state.loadedMonths.set(key, { rawFeatures });
     return rawFeatures;
   } finally {
     removeMonthLoading(key);
@@ -526,8 +611,7 @@ function computePassCloudCover(items) {
   return Math.max(0, Math.min(100, Math.round(sum / count)));
 }
 
-function recomputePassesForCurrentViewport() {
-  const gridPoints = buildViewportGrid(map.getBounds());
+function recomputePassesForZone() {
   const groups = new Map();
 
   for (const { rawFeatures } of state.loadedMonths.values()) {
@@ -559,7 +643,7 @@ function recomputePassesForCurrentViewport() {
   const bestByDate = new Map();
   for (const group of groups.values()) {
     const items = Array.from(group.itemsMap.values());
-    if (!passCoversFullViewport(items, gridPoints)) continue;
+    if (!passCoversFullViewport(items, ZONE_GRID_POINTS)) continue;
 
     const existing = bestByDate.get(group.dateStr);
     if (
@@ -609,6 +693,7 @@ function clearPendingLayer() {
     cancel();
   }
   if (state.pendingLayerGroup) {
+    state.pendingLayerGroup._cleanupZoomFallback?.();
     map.removeLayer(state.pendingLayerGroup);
     state.pendingLayerGroup = null;
   }
@@ -618,6 +703,7 @@ function renderPass(pass) {
   if (!pass) {
     clearPendingLayer();
     if (state.activeLayerGroup) {
+      state.activeLayerGroup._cleanupZoomFallback?.();
       map.removeLayer(state.activeLayerGroup);
       state.activeLayerGroup = null;
     }
@@ -631,20 +717,116 @@ function renderPass(pass) {
 
   clearPendingLayer();
   const group = L.layerGroup();
-  const layers = pass.items.map((item) => {
-    const opts = {
-      maxNativeZoom: pass.maxNativeZoom,
-      maxZoom: 19,
-      zIndex: 20,
-      crossOrigin: "anonymous",
-    };
-    if (Array.isArray(item.bbox) && item.bbox.length === 4) {
-      opts.bounds = L.latLngBounds([item.bbox[1], item.bbox[0]], [item.bbox[3], item.bbox[2]]);
-    }
-    return L.tileLayer(buildTileUrl(pass.collection, item.id), opts);
-  });
+  const baseLayers = [];
+  const mainLayers = [];
 
-  layers.forEach((l) => group.addLayer(l));
+  for (const item of pass.items) {
+    let clippedBounds = ZONE_BOUNDS;
+    if (Array.isArray(item.bbox) && item.bbox.length === 4) {
+      const itemBounds = L.latLngBounds([item.bbox[1], item.bbox[0]], [item.bbox[3], item.bbox[2]]);
+      clippedBounds = intersectBounds(itemBounds, ZONE_BOUNDS);
+      if (!clippedBounds) continue;
+    }
+
+    const tileUrl = buildTileUrl(pass.collection, item.id);
+    const baseLayer = L.tileLayer(tileUrl, {
+      minNativeZoom: 11,
+      maxNativeZoom: 11,
+      minZoom: 10,
+      maxZoom: 19,
+      zIndex: 18,
+      keepBuffer: 4,
+      bounds: clippedBounds,
+      crossOrigin: "anonymous",
+      errorTileUrl: TRANSPARENT_TILE,
+    });
+    const mainLayer = L.tileLayer(tileUrl, {
+      minNativeZoom: 10,
+      maxNativeZoom: pass.maxNativeZoom,
+      minZoom: 10,
+      maxZoom: 19,
+      zIndex: 22,
+      keepBuffer: 4,
+      bounds: clippedBounds,
+      crossOrigin: "anonymous",
+      errorTileUrl: TRANSPARENT_TILE,
+    });
+
+    baseLayers.push(baseLayer);
+    mainLayers.push(mainLayer);
+    group.addLayer(baseLayer);
+    group.addLayer(mainLayer);
+  }
+
+  // Fallback resiliente: si falla una altura de zoom en la capa principal, omitirla y usar la más cercana disponible
+  const zoomStats = new Map();
+  const failedZooms = new Set();
+
+  const applyEffectiveNativeZoom = () => {
+    const curZ = Math.round(map.getZoom());
+    let targetMin = failedZooms.has(10) ? 11 : 10;
+    let targetMax = pass.maxNativeZoom;
+
+    if (curZ <= pass.maxNativeZoom && failedZooms.has(curZ)) {
+      let alt = null;
+      for (let d = 1; d <= pass.maxNativeZoom - 10; d++) {
+        if (curZ - d >= 10 && !failedZooms.has(curZ - d)) {
+          alt = curZ - d;
+          break;
+        }
+        if (curZ + d <= pass.maxNativeZoom && !failedZooms.has(curZ + d)) {
+          alt = curZ + d;
+          break;
+        }
+      }
+      if (alt !== null) {
+        if (alt < curZ) targetMax = alt;
+        else targetMin = alt;
+      }
+    } else if (curZ > pass.maxNativeZoom && failedZooms.has(pass.maxNativeZoom)) {
+      for (let z = pass.maxNativeZoom - 1; z >= 10; z--) {
+        if (!failedZooms.has(z)) {
+          targetMax = z;
+          break;
+        }
+      }
+    }
+
+    for (const l of mainLayers) {
+      if (l.options.minNativeZoom !== targetMin || l.options.maxNativeZoom !== targetMax) {
+        l.options.minNativeZoom = targetMin;
+        l.options.maxNativeZoom = targetMax;
+        l.redraw();
+      }
+    }
+  };
+
+  for (const l of mainLayers) {
+    l.on("tileload", (ev) => {
+      const z = ev?.coords?.z;
+      if (typeof z !== "number") return;
+      const stat = zoomStats.get(z) || { loads: 0, errors: 0 };
+      stat.loads++;
+      zoomStats.set(z, stat);
+      failedZooms.delete(z);
+    });
+    l.on("tileerror", (ev) => {
+      const z = ev?.coords?.z;
+      if (typeof z !== "number" || z === 11) return;
+      const stat = zoomStats.get(z) || { loads: 0, errors: 0 };
+      stat.errors++;
+      zoomStats.set(z, stat);
+      if (stat.errors >= 2 && stat.loads === 0 && !failedZooms.has(z)) {
+        failedZooms.add(z);
+        applyEffectiveNativeZoom();
+      }
+    });
+  }
+
+  map.on("zoomend", applyEffectiveNativeZoom);
+  group._cleanupZoomFallback = () => {
+    map.off("zoomend", applyEffectiveNativeZoom);
+  };
 
   let loadedCount = 0;
   let settled = false;
@@ -657,6 +839,7 @@ function renderPass(pass) {
     state.pendingCancel = null;
     setLoading(-1);
     if (state.activeLayerGroup && state.activeLayerGroup !== group) {
+      state.activeLayerGroup._cleanupZoomFallback?.();
       map.removeLayer(state.activeLayerGroup);
     }
     state.activeLayerGroup = group;
@@ -675,10 +858,16 @@ function renderPass(pass) {
   state.pendingLayerGroup = group;
   state.currentPassKey = pass.passKey;
 
-  layers.forEach((l) => {
+  if (baseLayers.length === 0) {
+    group.addTo(map);
+    finalizeSwap();
+    return;
+  }
+
+  baseLayers.forEach((l) => {
     l.once("load", () => {
       loadedCount++;
-      if (loadedCount >= layers.length) {
+      if (loadedCount >= baseLayers.length) {
         finalizeSwap();
       }
     });
@@ -705,7 +894,7 @@ function selectDate(dateStr, syncMonth = true) {
   updateUI();
 }
 
-function applySelectionForCurrentViewport() {
+function applySelectionForZone() {
   if (!state.selectedDate) {
     if (state.sortedDates.length) {
       selectDate(state.sortedDates[state.sortedDates.length - 1]);
@@ -719,7 +908,6 @@ function applySelectionForCurrentViewport() {
   if (state.passesByDate.has(state.selectedDate)) {
     selectDate(state.selectedDate, false);
   } else {
-    // No hay cobertura completa en esta zona para la fecha elegida: no mostrar nada
     renderPass(null);
     updateUI();
   }
@@ -766,9 +954,9 @@ async function stepDate(direction) {
     const prevMonth = shiftMonth(oldestMonth, -1);
     setLoading(1);
     try {
-      await fetchMonthFeatures(prevMonth, currentViewportBbox());
+      await fetchMonthFeatures(prevMonth);
       const refDate = state.selectedDate;
-      recomputePassesForCurrentViewport();
+      recomputePassesForZone();
       let prevFound = null;
       for (let i = state.sortedDates.length - 1; i >= 0; i--) {
         if (state.sortedDates[i] < refDate) {
@@ -797,15 +985,14 @@ async function ensureMonthAndRender(monthDate) {
   state.shownMonth = startOfMonth(monthDate);
 
   const key = monthKeyOf(state.shownMonth);
-  const bbox = currentViewportBbox();
   const cached = state.loadedMonths.get(key);
-  if (!cached || !bboxContains(cached.bbox, bbox)) {
+  if (!cached) {
     setLoading(1);
-    const fetchPromise = fetchMonthFeatures(state.shownMonth, bbox);
+    const fetchPromise = fetchMonthFeatures(state.shownMonth);
     renderCalendar();
     try {
       await fetchPromise;
-      recomputePassesForCurrentViewport();
+      recomputePassesForZone();
       if (!state.selectedDate && state.sortedDates.length) {
         selectDate(state.sortedDates[state.sortedDates.length - 1], false);
         return;
@@ -975,13 +1162,6 @@ function updateStatusHint() {
   const hasAny = state.sortedDates.length > 0;
   const hasSelectedPass = Boolean(state.selectedDate && state.passesByDate.has(state.selectedDate));
 
-  if (!hasAny && map.getZoom() < 10) {
-    clearHintSequence();
-    elZoomHint.textContent = "Acercá el mapa para ver imágenes completas sin cortes";
-    elZoomHint.hidden = false;
-    return;
-  }
-
   if (state.loadingCount > 0) {
     if (state.searchingLatest) {
       elZoomHint.textContent = "Buscando el mapa más reciente...";
@@ -1120,11 +1300,10 @@ function setLoading(delta) {
 }
 
 // ============================================================================
-// CICLO DE ACTUALIZACIÓN AL MOVER EL MAPA O INICIAR
+// CARGA INICIAL DE IMÁGENES DE LA ZONA FIJA
 // ============================================================================
-async function refreshViewportData() {
+async function refreshZoneData() {
   const seq = ++state.refreshSeq;
-  const bbox = currentViewportBbox();
   const now = new Date();
   const curMonth = startOfMonth(now);
   const prevMonth = shiftMonth(curMonth, -1);
@@ -1141,20 +1320,20 @@ async function refreshViewportData() {
 
   setLoading(1);
   try {
-    await Promise.all(monthsToFetch.map((m) => fetchMonthFeatures(m, bbox)));
+    await Promise.all(monthsToFetch.map((m) => fetchMonthFeatures(m)));
     if (seq !== state.refreshSeq) return;
 
-    recomputePassesForCurrentViewport();
+    recomputePassesForZone();
 
     // Si en los últimos 2 meses no hubo ninguna imagen completa, probar 1 mes más atrás automáticamente
-    if (!state.sortedDates.length && map.getZoom() >= 10) {
+    if (!state.sortedDates.length) {
       const olderMonth = shiftMonth(prevMonth, -1);
-      await fetchMonthFeatures(olderMonth, bbox);
+      await fetchMonthFeatures(olderMonth);
       if (seq !== state.refreshSeq) return;
-      recomputePassesForCurrentViewport();
+      recomputePassesForZone();
     }
 
-    applySelectionForCurrentViewport();
+    applySelectionForZone();
   } catch (err) {
     console.error("Error consultando STAC:", err);
     updateUI();
@@ -1211,17 +1390,9 @@ window.addEventListener("resize", updateDefaultPin);
 map.on("moveend zoomend", () => {
   saveView();
   updateDefaultPin();
-  // Re-evaluación instantánea con los datos ya cacheados mientras se agenda la consulta si hace falta
-  recomputePassesForCurrentViewport();
-  applySelectionForCurrentViewport();
-
-  clearTimeout(state.moveTimer);
-  state.moveTimer = setTimeout(() => {
-    refreshViewportData();
-  }, 420);
 });
 
 // Arranque inicial
 saveView();
 updateDefaultPin();
-refreshViewportData();
+refreshZoneData();
