@@ -104,6 +104,99 @@ L.control.zoom({ position: "bottomright" }).addTo(map);
 map.attributionControl.addAttribution("Microsoft Planetary Computer");
 
 // ============================================================================
+// TRAZADO SUTIL DE ÁREAS (ESTILO APPLE MAPS iOS 26)
+// ============================================================================
+const AREAS = [
+  {
+    name: "Los cauces",
+    coords: [
+      [-22.522452583900552, -62.04434319863915],
+      [-22.52201232728283, -61.931854387208254],
+      [-22.54026988393867, -61.93155412052156],
+      [-22.540427092197035, -61.96579254359138],
+      [-22.54650857331135, -61.97092586081778],
+      [-22.546914668466933, -62.04239215954337],
+    ],
+  },
+  {
+    name: "Zona 2",
+    coords: [
+      [-22.502001878935392, -61.913775569074865],
+      [-22.501461399886864, -61.83601200441624],
+      [-22.563378550852804, -61.835977121338445],
+      [-22.562499783287418, -61.88387455836007],
+      [-22.539649861474324, -61.884033159144906],
+      [-22.54023580416993, -61.893707807020135],
+      [-22.520458864073913, -61.89434221015951],
+      [-22.520019344355866, -61.91400870747963],
+    ],
+  },
+  {
+    name: "Zona 3",
+    coords: [
+      [-22.3888070294374, -61.998082905231605],
+      [-22.38727507176023, -61.97723432088786],
+      [-22.41178436928106, -61.97488712927299],
+      [-22.411018519151327, -61.93470873163039],
+      [-22.445477593844732, -61.933466100775476],
+      [-22.4510923359657, -61.98897027896214],
+    ],
+  },
+];
+
+function getNorthernEdgeMidpoint(coords) {
+  let bestIdx = 0;
+  let bestAvgLat = -Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const a = coords[i];
+    const b = coords[(i + 1) % coords.length];
+    const avgLat = (a[0] + b[0]) / 2;
+    if (avgLat > bestAvgLat) {
+      bestAvgLat = avgLat;
+      bestIdx = i;
+    }
+  }
+  const p1 = coords[bestIdx];
+  const p2 = coords[(bestIdx + 1) % coords.length];
+  return [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+}
+
+function initAreasOverlay() {
+  const pane = map.createPane("areasPane");
+  pane.style.zIndex = "450";
+  pane.style.pointerEvents = "none";
+
+  for (const area of AREAS) {
+    L.polygon(area.coords, {
+      pane: "areasPane",
+      fill: false,
+      color: "rgba(255, 255, 255, 0.72)",
+      weight: 1.5,
+      dashArray: "5 6",
+      lineCap: "round",
+      lineJoin: "round",
+      interactive: false,
+      className: "area-boundary",
+    }).addTo(map);
+
+    const anchor = getNorthernEdgeMidpoint(area.coords);
+    L.marker(anchor, {
+      pane: "areasPane",
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({
+        className: "area-label-wrap",
+        html: `<span class="area-label">${area.name}</span>`,
+        iconSize: null,
+        iconAnchor: [0, 0],
+      }),
+    }).addTo(map);
+  }
+}
+
+initAreasOverlay();
+
+// ============================================================================
 // UTILIDADES DE FECHAS
 // ============================================================================
 function toLocalDateStr(date) {
