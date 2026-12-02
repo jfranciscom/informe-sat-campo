@@ -40,6 +40,8 @@ const state = {
   selectedDate: null,
   shownMonth: startOfMonth(new Date()),
   calendarOpen: false,
+  printMenuOpen: false,
+  preparingPrint: false,
   loadingCount: 0,
   searchingLatest: false,
   hintPhase: null,             // null | "latest" | "controls"
@@ -58,6 +60,8 @@ const state = {
 // ============================================================================
 // DOM
 // ============================================================================
+const elMapLoader = document.getElementById("map-loader");
+const elMapLoaderText = document.getElementById("map-loader-text");
 const elNav = document.getElementById("date-nav");
 const elBtnPrev = document.getElementById("btn-prev");
 const elBtnDate = document.getElementById("btn-date");
@@ -69,6 +73,17 @@ const elBtnToday = document.getElementById("btn-today");
 const elZoomHint = document.getElementById("zoom-hint");
 const elDefaultPin = document.getElementById("default-pin");
 const elDefaultPinArrow = document.getElementById("default-pin-arrow");
+
+const elBtnPrint = document.getElementById("btn-print");
+const elPrintMenu = document.getElementById("print-menu");
+const elPrintZoneList = document.getElementById("print-zone-list");
+const elPrintSheet = document.getElementById("print-sheet");
+const elPrintZoneName = document.getElementById("print-zone-name");
+const elPrintImageDate = document.getElementById("print-image-date");
+const elPrintMapImg = document.getElementById("print-map-img");
+const elPrintScaleBar = document.getElementById("print-scale-bar");
+const elPrintScaleLabels = document.getElementById("print-scale-labels");
+const elPrintScaleText = document.getElementById("print-scale-text");
 
 const elPopover = document.getElementById("calendar-popover");
 const elCalPrev = document.getElementById("cal-prev-month");
@@ -989,6 +1004,7 @@ async function ensureMonthAndRender(monthDate) {
   if (!cached) {
     setLoading(1);
     const fetchPromise = fetchMonthFeatures(state.shownMonth);
+    updateMapLoader();
     renderCalendar();
     try {
       await fetchPromise;
@@ -1101,6 +1117,7 @@ function renderCalendar() {
       btn.title = `${DAYS_SHORT[cellDate.getDay()]} ${cellDate.getDate()} ${MONTHS_SHORT[cellDate.getMonth()]} · ${formatTimeHM(pass.datetime)} (${pass.label}${cloudTitle})`;
       btn.addEventListener("click", () => {
         selectDate(cellStr);
+        toggleCalendar(false);
       });
     } else if (isShownMonthLoading || isMonthLoading(monthKeyOf(cellDate))) {
       btn.classList.add("is-loading");
@@ -1270,6 +1287,7 @@ function updateUI() {
 
   elBtnPrev.disabled = !hasLatest;
   elBtnNext.disabled = !hasNext;
+  elBtnPrint.disabled = !pass || state.preparingPrint;
 
   const showTodayBtn = Boolean(latest && state.selectedDate !== latest);
   elBtnToday.hidden = !showTodayBtn;
@@ -1282,14 +1300,32 @@ function updateUI() {
   }
 }
 
+function updateMapLoader() {
+  const isVisible = state.loadingCount > 0 || state.preparingPrint;
+  elMapLoader.hidden = !isVisible;
+  if (!isVisible) return;
+
+  if (state.preparingPrint) {
+    elMapLoaderText.textContent = "Preparando impresión...";
+  } else if (state.searchingLatest) {
+    elMapLoaderText.textContent = "Buscando imagen más reciente...";
+  } else if (state.loadingMonths.size > 0) {
+    elMapLoaderText.textContent = "Cargando imágenes del mes...";
+  } else {
+    elMapLoaderText.textContent = "Cargando mapa satelital...";
+  }
+}
+
 function setLoading(delta) {
   state.loadingCount = Math.max(0, state.loadingCount + delta);
   elNav.classList.toggle("is-loading", state.loadingCount > 0);
+  updateMapLoader();
   if (!state.selectedDate) {
     updateDateButtonDisplay(null);
   }
   if (state.loadingCount === 0 && state.searchingLatest) {
     state.searchingLatest = false;
+    updateMapLoader();
     const latestDate = state.sortedDates[state.sortedDates.length - 1];
     if (latestDate && state.passesByDate.has(latestDate)) {
       startLatestHintSequence();
@@ -1298,6 +1334,305 @@ function setLoading(delta) {
   }
   updateStatusHint();
 }
+
+// ============================================================================
+// IMPRESIÓN DE ZONAS A ESCALA
+// ============================================================================
+function togglePrintMenu(force) {
+  const next = typeof force === "boolean" ? force : !state.printMenuOpen;
+  state.printMenuOpen = next;
+  elPrintMenu.hidden = !next;
+  elBtnPrint.setAttribute("aria-expanded", String(next));
+}
+
+function initPrintMenu() {
+  const frag = document.createDocumentFragment();
+  for (const area of AREAS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "print-zone-btn";
+    btn.setAttribute("role", "menuitem");
+    btn.textContent = area.name;
+    btn.addEventListener("click", () => {
+      togglePrintMenu(false);
+      printArea(area);
+    });
+    frag.appendChild(btn);
+  }
+  elPrintZoneList.replaceChildren(frag);
+}
+
+function lngToWorldX(lng) {
+  return (lng + 180) / 360;
+}
+
+function latToWorldY(lat) {
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  return 0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI);
+}
+
+function worldXToLng(x) {
+  return x * 360 - 180;
+}
+
+function worldYToLat(y) {
+  const n = Math.PI - 2 * Math.PI * y;
+  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
+function tileXToLng(tx, z) {
+  return (tx / (2 ** z)) * 360 - 180;
+}
+
+function tileYToLat(ty, z) {
+  return worldYToLat(ty / (2 ** z));
+}
+
+function loadTileImage(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function formatScaleDistance(meters) {
+  if (meters >= 1000) {
+    const km = meters / 1000;
+    return `${Number.isInteger(km) ? km : km.toFixed(1)} km`;
+  }
+  return `${Math.round(meters)} m`;
+}
+
+function setPrintPageOrientation(orientation) {
+  let styleEl = document.getElementById("print-page-style");
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = "print-page-style";
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = `@page { size: A4 ${orientation}; margin: 8mm; }`;
+}
+
+async function printArea(area) {
+  const pass = state.selectedDate ? state.passesByDate.get(state.selectedDate) : null;
+  if (!pass || state.preparingPrint) return;
+
+  state.preparingPrint = true;
+  updateUI();
+  updateMapLoader();
+
+  try {
+    let south = Infinity;
+    let north = -Infinity;
+    let west = Infinity;
+    let east = -Infinity;
+    for (const [lat, lng] of area.coords) {
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+      if (lng < west) west = lng;
+      if (lng > east) east = lng;
+    }
+
+    // Margen ~20% por lado para contexto visual (sin recortar estrictamente la zona)
+    const padLat = (north - south) * 0.2;
+    const padLng = (east - west) * 0.2;
+    south = Math.max(ZONE.south, south - padLat);
+    north = Math.min(ZONE.north, north + padLat);
+    west = Math.max(ZONE.west, west - padLng);
+    east = Math.min(ZONE.east, east + padLng);
+
+    const EARTH_R = 6378137;
+    const latMid = (south + north) / 2;
+    const widthM = (((east - west) * Math.PI) / 180) * EARTH_R * Math.cos((latMid * Math.PI) / 180);
+    const heightM = (((north - south) * Math.PI) / 180) * EARTH_R;
+
+    const orientation = widthM >= heightM ? "landscape" : "portrait";
+    setPrintPageOrientation(orientation);
+
+    const mapBoxWidthMm = orientation === "landscape" ? 281 : 194;
+    const mapBoxHeightMm = orientation === "landscape" ? 174 : 261;
+    const targetRatio = mapBoxWidthMm / mapBoxHeightMm;
+
+    let wx0 = lngToWorldX(west);
+    let wx1 = lngToWorldX(east);
+    let wy0 = latToWorldY(north);
+    let wy1 = latToWorldY(south);
+    let wSpan = wx1 - wx0;
+    let hSpan = wy1 - wy0;
+    const cx = (wx0 + wx1) / 2;
+    const cy = (wy0 + wy1) / 2;
+
+    if (wSpan / hSpan < targetRatio) {
+      wSpan = hSpan * targetRatio;
+    } else if (wSpan / hSpan > targetRatio) {
+      hSpan = wSpan / targetRatio;
+    }
+
+    wx0 = cx - wSpan / 2;
+    wx1 = cx + wSpan / 2;
+    wy0 = cy - hSpan / 2;
+    wy1 = cy + hSpan / 2;
+
+    const finalWest = worldXToLng(wx0);
+    const finalEast = worldXToLng(wx1);
+    const finalNorth = worldYToLat(wy0);
+    const finalSouth = worldYToLat(wy1);
+    const finalLatMid = (finalSouth + finalNorth) / 2;
+    const finalWidthM = (((finalEast - finalWest) * Math.PI) / 180) * EARTH_R * Math.cos((finalLatMid * Math.PI) / 180);
+
+    // Elegir zoom óptimo para alta nitidez (~1600-2400 px en el lado mayor)
+    let zoom = 11;
+    for (let z = 11; z <= pass.maxNativeZoom; z++) {
+      const pxMax = Math.max(wSpan, hSpan) * 256 * (2 ** z);
+      if (pxMax <= 2400) {
+        zoom = z;
+      } else {
+        break;
+      }
+    }
+
+    const nTiles = 2 ** zoom;
+    const canvasW = Math.round(wSpan * 256 * nTiles);
+    const canvasH = Math.round(hSpan * 256 * nTiles);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#22262d";
+    ctx.fillRect(0, 0, canvasW, canvasH);
+
+    const txMin = Math.floor(wx0 * nTiles);
+    const txMax = Math.floor(wx1 * nTiles);
+    const tyMin = Math.floor(wy0 * nTiles);
+    const tyMax = Math.floor(wy1 * nTiles);
+
+    const tileTasks = [];
+    for (const item of pass.items) {
+      let itemBounds = ZONE_BOUNDS;
+      if (Array.isArray(item.bbox) && item.bbox.length === 4) {
+        const b = L.latLngBounds([item.bbox[1], item.bbox[0]], [item.bbox[3], item.bbox[2]]);
+        itemBounds = intersectBounds(b, ZONE_BOUNDS);
+        if (!itemBounds) continue;
+      }
+      const urlTemplate = buildTileUrl(pass.collection, item.id);
+
+      for (let tx = txMin; tx <= txMax; tx++) {
+        const tWest = tileXToLng(tx, zoom);
+        const tEast = tileXToLng(tx + 1, zoom);
+        for (let ty = tyMin; ty <= tyMax; ty++) {
+          const tNorth = tileYToLat(ty, zoom);
+          const tSouth = tileYToLat(ty + 1, zoom);
+          const tileBounds = L.latLngBounds([tSouth, tWest], [tNorth, tEast]);
+          if (!itemBounds.intersects(tileBounds)) continue;
+
+          const url = urlTemplate
+            .replace("{z}", String(zoom))
+            .replace("{x}", String(tx))
+            .replace("{y}", String(ty));
+          const dx = (tx - wx0 * nTiles) * 256;
+          const dy = (ty - wy0 * nTiles) * 256;
+          tileTasks.push(
+            loadTileImage(url).then((img) => ({ img, dx, dy }))
+          );
+        }
+      }
+    }
+
+    const loadedTiles = await Promise.all(tileTasks);
+    for (const { img, dx, dy } of loadedTiles) {
+      if (img) {
+        ctx.drawImage(img, dx, dy, 256, 256);
+      }
+    }
+
+    // Trazar perímetro de la zona sobre la imagen impresa
+    ctx.save();
+    ctx.beginPath();
+    area.coords.forEach(([lat, lng], idx) => {
+      const px = (lngToWorldX(lng) - wx0) * 256 * nTiles;
+      const py = (latToWorldY(lat) - wy0) * 256 * nTiles;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+
+    const lineScale = Math.max(1.5, canvasW / 900);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash([7 * lineScale, 7 * lineScale]);
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+    ctx.lineWidth = 3.2 * lineScale;
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.lineWidth = 1.8 * lineScale;
+    ctx.stroke();
+    ctx.restore();
+
+    // Escala física fiable en milímetros (para usar con regla común)
+    const metersPerMm = finalWidthM / mapBoxWidthMm;
+    const metersPerCm = metersPerMm * 10;
+    const scaleRatio = Math.round(metersPerMm * 1000);
+    const candidates = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000];
+    let bestDist = candidates[0];
+    let bestScore = Infinity;
+    for (const c of candidates) {
+      const mm = c / metersPerMm;
+      const inRange = mm >= 30 && mm <= 80;
+      const penalty = inRange ? 0 : 1000;
+      const score = penalty + Math.abs(mm - 50);
+      if (score < bestScore) {
+        bestScore = score;
+        bestDist = c;
+      }
+    }
+    const barMm = bestDist / metersPerMm;
+
+    elPrintScaleBar.style.width = `${barMm.toFixed(2)}mm`;
+    elPrintScaleBar.replaceChildren();
+    for (let i = 0; i < 4; i++) {
+      const seg = document.createElement("span");
+      seg.className = `print-scale-seg ${i % 2 === 0 ? "is-dark" : "is-light"}`;
+      elPrintScaleBar.appendChild(seg);
+    }
+
+    elPrintScaleLabels.style.width = `${barMm.toFixed(2)}mm`;
+    elPrintScaleLabels.innerHTML = `<span>0</span><span>${formatScaleDistance(bestDist / 2)}</span><span>${formatScaleDistance(bestDist)}</span>`;
+    elPrintScaleText.textContent = `Escala 1:${scaleRatio.toLocaleString("es-AR")} · 1 cm = ${formatScaleDistance(Math.round(metersPerCm))}`;
+
+    const d = parseDateStr(pass.dateStr);
+    const fullDateStr = `${DAYS_LONG[d.getDay()]} ${d.getDate()} de ${MONTHS_LONG[d.getMonth()]} de ${d.getFullYear()}`;
+    elPrintZoneName.textContent = area.name;
+    elPrintImageDate.textContent = `Imagen: ${fullDateStr} · ${formatTimeHM(pass.datetime)} hs (${pass.label})`;
+
+    elPrintSheet.classList.toggle("is-landscape", orientation === "landscape");
+    elPrintSheet.classList.toggle("is-portrait", orientation === "portrait");
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    elPrintMapImg.src = dataUrl;
+    if (typeof elPrintMapImg.decode === "function") {
+      await elPrintMapImg.decode().catch(() => {});
+    }
+
+    state.preparingPrint = false;
+    updateUI();
+    updateMapLoader();
+
+    requestAnimationFrame(() => {
+      window.print();
+    });
+  } catch (err) {
+    console.error("Error preparando impresión:", err);
+    state.preparingPrint = false;
+    updateUI();
+    updateMapLoader();
+  }
+}
+
+initPrintMenu();
 
 // ============================================================================
 // CARGA INICIAL DE IMÁGENES DE LA ZONA FIJA
@@ -1348,8 +1683,18 @@ async function refreshZoneData() {
 elBtnPrev.addEventListener("click", () => stepDate(-1));
 elBtnNext.addEventListener("click", () => stepDate(1));
 elBtnToday.addEventListener("click", goToLatest);
-elCalLatest.addEventListener("click", goToLatest);
-elBtnDate.addEventListener("click", () => toggleCalendar());
+elCalLatest.addEventListener("click", () => {
+  goToLatest();
+  toggleCalendar(false);
+});
+elBtnDate.addEventListener("click", () => {
+  togglePrintMenu(false);
+  toggleCalendar();
+});
+elBtnPrint.addEventListener("click", () => {
+  toggleCalendar(false);
+  togglePrintMenu();
+});
 elDefaultPin.addEventListener("click", () => {
   map.flyTo([DEFAULT_VIEW.lat, DEFAULT_VIEW.lng], DEFAULT_VIEW.zoom, { duration: 0.85 });
 });
@@ -1365,16 +1710,19 @@ elCalNext.addEventListener("click", () => {
 });
 
 document.addEventListener("pointerdown", (e) => {
-  if (!state.calendarOpen) return;
-  if (!elPopover.contains(e.target) && !elBtnDate.contains(e.target)) {
+  if (state.calendarOpen && !elPopover.contains(e.target) && !elBtnDate.contains(e.target)) {
     toggleCalendar(false);
+  }
+  if (state.printMenuOpen && !elPrintMenu.contains(e.target) && !elBtnPrint.contains(e.target)) {
+    togglePrintMenu(false);
   }
 });
 
 document.addEventListener("keydown", (e) => {
   if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
-  if (e.key === "Escape" && state.calendarOpen) {
-    toggleCalendar(false);
+  if (e.key === "Escape") {
+    if (state.calendarOpen) toggleCalendar(false);
+    if (state.printMenuOpen) togglePrintMenu(false);
   } else if (e.key === "ArrowLeft" && !elBtnPrev.disabled) {
     stepDate(-1);
   } else if (e.key === "ArrowRight" && !elBtnNext.disabled) {

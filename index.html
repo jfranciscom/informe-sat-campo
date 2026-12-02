@@ -10,6 +10,14 @@
 <body>
   <div id="map" aria-label="Mapa satelital"></div>
 
+  <!-- Spinner centrado grande durante carga inicial, cambio de mes o preparación -->
+  <div id="map-loader" class="map-loader" role="status" aria-live="polite">
+    <div class="map-loader-card">
+      <span class="map-loader-spinner" aria-hidden="true"></span>
+      <span class="map-loader-text" id="map-loader-text">Cargando mapa satelital...</span>
+    </div>
+  </div>
+
   <!-- Barra flotante superior centrada estilo Softdental -->
   <header class="date-nav-wrap">
     <nav class="date-nav" id="date-nav" aria-label="Navegación de fechas">
@@ -110,7 +118,13 @@
         <span>D</span>
       </div>
 
-      <div id="cal-grid" class="cal-grid" role="grid"></div>
+      <div class="cal-grid-wrap">
+        <div id="cal-grid" class="cal-grid" role="grid"></div>
+        <div class="cal-loading-overlay" aria-hidden="true">
+          <span class="cal-overlay-spinner"></span>
+          <span class="cal-overlay-text">Buscando imágenes...</span>
+        </div>
+      </div>
 
       <div class="cal-footer" id="cal-footer">
         <span class="cal-capture-info" id="cal-capture-info"></span>
@@ -142,6 +156,48 @@
       </svg>
     </span>
   </button>
+
+  <!-- Botón circular estilo iOS para imprimir zona -->
+  <button
+    type="button"
+    id="btn-print"
+    class="print-fab"
+    title="Imprimir zona"
+    aria-label="Imprimir zona"
+    aria-haspopup="menu"
+    aria-expanded="false"
+    aria-controls="print-menu"
+    disabled
+  >
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="6 9 6 2 18 2 18 9"></polyline>
+      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+      <rect x="6" y="14" width="12" height="8"></rect>
+    </svg>
+  </button>
+
+  <div id="print-menu" class="print-menu" role="menu" aria-label="Elegir zona para imprimir" hidden>
+    <div class="print-menu-title">Imprimir zona</div>
+    <div id="print-zone-list" class="print-zone-list"></div>
+  </div>
+
+  <!-- Hoja dedicada para impresión (oculta en pantalla) -->
+  <section id="print-sheet" class="print-sheet" aria-hidden="true">
+    <header class="print-header">
+      <h1 id="print-zone-name" class="print-zone-name"></h1>
+      <div id="print-image-date" class="print-image-date"></div>
+    </header>
+    <div class="print-map-frame">
+      <img id="print-map-img" class="print-map-img" alt="Mapa satelital para imprimir" />
+    </div>
+    <footer class="print-footer">
+      <div class="print-scale-wrap">
+        <div id="print-scale-bar" class="print-scale-bar"></div>
+        <div id="print-scale-labels" class="print-scale-labels"></div>
+      </div>
+      <div id="print-scale-text" class="print-scale-text"></div>
+    </footer>
+  </section>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module" src="app.js"></script>
